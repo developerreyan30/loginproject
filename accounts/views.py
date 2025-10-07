@@ -61,6 +61,8 @@ def login_user(request):
 
         match = face_recognition.compare_faces([stored_face_encoding], uploaded_face_encoding)
 
+
+
         if match[0]:
             return JsonResponse({'status': 'success', 'message': 'Logged in successfully'})
         else:

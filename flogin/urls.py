@@ -18,6 +18,8 @@ from django.contrib import admin
 from django.urls import path
 from accounts.views import register, login_user
 
+
+
 urlpatterns = [
     path('register/', register),
     path('login/', login_user),
