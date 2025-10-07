@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Face Login</title>
+  <style>
+    :root{
+      --bg:#f6f8fb; --card:#fff; --accent:#2b6ef6; --muted:#6b7280;
+      --danger:#e53e3e;
+    }
+    body{
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background: linear-gradient(180deg, #eef2ff 0%, var(--bg) 100%);
+      margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+      padding:24px;
+    }
+    .card{
+      background:var(--card);
+      width:100%; max-width:980px;
+      border-radius:12px; box-shadow:0 6px 30px rgba(20,30,60,0.08);
+      display:grid; grid-template-columns:1fr 420px; gap:0;
+      overflow:hidden;
+    }
+    .left{
+      padding:32px;
+      display:flex; flex-direction:column; gap:16px; align-items:center; justify-content:center;
+    }
+    h1{ margin:0; font-size:1.6rem; }
+    p.lead{ color:var(--muted); margin:0 0 8px 0; text-align:center; }
+    .video-wrap{
+      background:#0f1724; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px;
+      align-items:center; justify-content:center; width:100%;
+    }
+    video{
+      border-radius:6px; width:320px; height:240px; background:#000; object-fit:cover;
+    }
+    .controls{ display:flex; gap:8px; }
+    button{
+      background:var(--accent); color:white; border:0; padding:10px 14px; border-radius:8px; cursor:pointer;
+      font-weight:600;
+    }
+    button.secondary{ background:#fff; color:var(--accent); border:1px solid rgba(43,110,246,0.12); }
+    button.danger{ background:var(--danger); }
+    .status{ font-size:0.95rem; color:var(--muted); min-height:1.1em; }
+    .right{
+      padding:28px; border-left:1px solid rgba(15,23,42,0.03);
+      display:flex; flex-direction:column; gap:14px; justify-content:center;
+    }
+    form { display:flex; flex-direction:column; gap:10px; }
+    label{ font-size:0.9rem; color:#111827; }
+    input[type="text"], input[type="password"]{
+      padding:10px 12px; border-radius:8px; border:1px solid #e6e9ef; outline:none;
+      box-shadow:none; font-size:1rem;
+    }
+    .muted{ color:var(--muted); font-size:0.9rem; }
+    .error{ color:var(--danger); font-weight:600; }
+    .small{ font-size:0.85rem; color:var(--muted); }
+    @media (max-width:920px){
+      .card{ grid-template-columns:1fr; }
+      video{ width:260px; height:195px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card" role="main" aria-labelledby="login-heading">
+    <div class="left">
+      <h1 id="login-heading">Face Login</h1>
+      <p class="lead">Use your camera to sign in quickly. Make sure your face is well-lit and centered.</p>
+
+      <div class="video-wrap" aria-live="polite">
+        <video id="video" autoplay playsinline></video>
+        <canvas id="snapshot" width="320" height="240" style="display:none;"></canvas>
+        <div class="controls" role="group" aria-label="camera controls">
+          <button id="startCam" type="button" class="secondary">Enable Camera</button>
+          <button id="captureBtn" type="button">Capture &amp; Login</button>
+          <button id="stopCam" type="button" class="secondary">Stop Camera</button>
+        </div>
+
+        <div class="status" id="status">Camera not started.</div>
+        <div class="small muted">If your camera isn't available, use the form on the right.</div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div>
+        <h2 style="margin:0 0 4px 0;">Or sign in with password</h2>
+        <p class="muted" style="margin:0 0 8px 0;">Traditional login fallback</p>
+      </div>
+
+      <form id="passwordForm" method="post" action="{% url 'login' %}">
+        {% csrf_token %}
+        <label for="username">Username or Email</label>
+        <input id="username" name="username" type="text" autocomplete="username" required />
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+
+        <div style="display:flex; gap:8px; align-items:center; margin-top:6px;">
+          <button type="submit">Sign in</button>
+          <a href="{% url 'password_reset' %}" class="small muted" style="margin-left:auto; text-decoration:none;">Forgot password?</a>
+        </div>
+
+        {% if form.errors %}
+          <div class="error" role="alert">
+            {% for field in form %}
+              {% for error in field.errors %}{{ error }}<br>{% endfor %}
+            {% endfor %}
+            {% for error in form.non_field_errors %}{{ error }}<br>{% endfor %}
+          </div>
+        {% endif %}
+      </form>
+
+      <div style="margin-top:12px; font-size:0.9rem; color:var(--muted);">
+        <strong>Privacy</strong>: Only send images you consent to. Images are sent to the server for authentication — implement secure storage and processing on the server.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Utilities ----------
+    function getCookie(name) {
+      const value = `; ${document.cookie}`;
+      const parts = value.split(`; ${name}=`);
+      if (parts.length === 2) return parts.pop().split(';').shift();
+    }
+
+    // ---------- Elements ----------
+    const video = document.getElementById('video');
+    const startCamBtn = document.getElementById('startCam');
+    const stopCamBtn = document.getElementById('stopCam');
+    const captureBtn = document.getElementById('captureBtn');
+    const statusEl = document.getElementById('status');
+    const snapshotCanvas = document.getElementById('snapshot');
+    const snapshotCtx = snapshotCanvas.getContext('2d');
+    let stream = null;
+
+    function setStatus(msg, isError=false){
+      statusEl.textContent = msg;
+      statusEl.style.color = isError ? 'var(--danger)' : 'inherit';
+    }
+
+    // ---------- Camera control ----------
+    async function startCamera(){
+      try{
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        video.srcObject = stream;
+        setStatus('Camera active — align your face and press "Capture & Login".');
+        startCamBtn.disabled = true;
+        stopCamBtn.disabled = false;
+      }catch(err){
+        console.error('Camera error:', err);
+        setStatus('Unable to access camera: ' + (err.message || err.name), true);
+      }
+    }
+
+    function stopCamera(){
+      if(stream){
+        stream.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+        stream = null;
+        setStatus('Camera stopped.');
+        startCamBtn.disabled = false;
+        stopCamBtn.disabled = true;
+      }
+    }
+
+    startCamBtn.addEventListener('click', startCamera);
+    stopCamBtn.addEventListener('click', stopCamera);
+    stopCamBtn.disabled = true;
+
+    // ---------- Capture & Send ----------
+    async function captureAndSend(){
+      if(!stream){
+        setStatus('Camera is not active. Click "Enable Camera" first.', true);
+        return;
+      }
+
+      const w = snapshotCanvas.width = video.videoWidth || 320;
+      const h = snapshotCanvas.height = video.videoHeight || 240;
+      snapshotCtx.drawImage(video, 0, 0, w, h);
+
+      snapshotCanvas.toBlob(async (blob) => {
+        if(!blob){
+          setStatus('Failed to capture image', true);
+          return;
+        }
+
+        const fd = new FormData();
+        fd.append('image', blob, 'snapshot.jpg');
+
+        const csrftoken = getCookie('csrftoken');
+        setStatus('Sending image for verification...');
+
+        try {
+          const resp = await fetch("{% url 'face_login' %}", {
+            method: 'POST',
+            headers: {'X-CSRFToken': csrftoken},
+            body: fd,
+            credentials: 'same-origin'
+          });
+
+          const data = await resp.json();
+
+          if(resp.ok && data.success){
+            setStatus('Login successful! Redirecting...');
+            if(data.redirect){
+              window.location.href = data.redirect;
+            } else {
+              window.location.reload();
+            }
+          } else {
+            setStatus(data.error || 'Face not recognized. Try again.', true);
+          }
+        } catch (err){
+          console.error(err);
+          setStatus('Network or server error. Please try again.', true);
+        }
+      }, 'image/jpeg', 0.85);
+    }
+
+    captureBtn.addEventListener('click', captureAndSend);
+  </script>
+</body>
+</html>
